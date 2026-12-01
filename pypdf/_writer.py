@@ -1417,6 +1417,18 @@ class PdfWriter(PdfDocCommon):
             raise PdfReadError("Got index error while flattening.") from exception  # pragma: no cover
 
         assert self.flattened_pages is not None
+        if not self.incremental and any(p.indirect_reference == self._pages for p in self.flattened_pages):
+            # /Pages points at a page instead of a page tree node, which is read as the only page.
+            # Give that page a parent of its own, as it would otherwise become its own /Parent.
+            self._pages = self._add_object(
+                DictionaryObject(
+                    {
+                        NameObject(PagesAttributes.TYPE): NameObject("/Pages"),
+                        NameObject(PagesAttributes.COUNT): NumberObject(len(self.flattened_pages)),
+                    }
+                )
+            )
+            self._root_object[NameObject(CatalogAttributes.PAGES)] = self._pages
         for p in self.flattened_pages:
             self._replace_object(cast(IndirectObject, p.indirect_reference).idnum, p)
             if not self.incremental:

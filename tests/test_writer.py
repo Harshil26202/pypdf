@@ -5641,3 +5641,47 @@ def test_merge_page__annotations_maximum_per_page() -> None:
         match=r"^Maximum annotations per page exceeded: 15 > 5\.$",
     ):
         left_page.merge_page(right.pages[0])
+
+
+@pytest.mark.parametrize("copy", ["clone_from", "append"])
+def test_copy_document_whose_pages_entry_is_a_page(copy):
+    """
+    A /Pages entry that points directly at a page dictionary is read as the only page.
+
+    Cloning such a document raised an AttributeError and appending it an AssertionError,
+    as the page had no indirect reference; a clone would also have become its own /Parent.
+    """
+    content = b"BT /F1 12 Tf 72 720 Td (Hello) Tj ET"
+    parts: list[bytes] = [b"%PDF-1.4\n"]
+    offsets: list[int] = []
+    for body in (
+            b"<< /Type /Catalog /Pages 2 0 R >>",
+            b"<< /Type /Page /MediaBox [0 0 612 792] /Contents 3 0 R /Resources << /Font << /F1 4 0 R >> >> >>",
+            b"<< /Length %d >>\nstream\n%s\nendstream" % (len(content), content),
+            b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    ):
+        offsets.append(sum(len(part) for part in parts))
+        parts.append(f"{len(offsets)} 0 obj\n".encode() + body + b"\nendobj\n")
+    xref_offset = sum(len(part) for part in parts)
+    parts.append(b"xref\n0 5\n0000000000 65535 f \n")
+    parts.extend(f"{offset:010d} 00000 n \n".encode() for offset in offsets)
+    parts.append(f"trailer\n<< /Root 1 0 R /Size 5 >>\nstartxref\n{xref_offset}\n%%EOF\n".encode())
+    reader = PdfReader(BytesIO(b"".join(parts)))
+    assert reader.pages[0].indirect_reference == reader.root_object.raw_get("/Pages")
+
+    if copy == "clone_from":
+        writer = PdfWriter(clone_from=reader)
+    else:
+        writer = PdfWriter()
+        writer.append(reader)
+    output = BytesIO()
+    writer.write(output)
+
+    written = PdfReader(output)
+    pages = written.root_object["/Pages"]
+    assert pages["/Type"] == "/Pages"
+    assert pages["/Count"] == 1
+    assert len(pages["/Kids"]) == 1
+    assert written.pages[0]["/Type"] == "/Page"
+    assert written.pages[0].raw_get("/Parent") == written.root_object.raw_get("/Pages")
+    assert written.pages[0].extract_text() == "Hello"

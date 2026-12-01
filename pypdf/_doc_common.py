@@ -1445,6 +1445,7 @@ class PdfDocCommon(ABC):
         """
         configuration = get_configuration()
         self.flattened_pages = None
+        pages_reference = self.root_object.raw_get("/Pages") if "/Pages" in self.root_object else None
         pages = self.root_object.get("/Pages", NullObject()).get_object()
         if not isinstance(pages, DictionaryObject):
             raise PdfReadError("Invalid object in /Pages")
@@ -1458,7 +1459,11 @@ class PdfDocCommon(ABC):
         # The /Pages nodes of that path whose /Kids are not exhausted yet.
         stack: list[_PageTreeFrame] = []
         item: _PageTreeItem | None = _PageTreeItem(
-            node=pages, inherit={}, indirect_reference=None, depth=0
+            node=pages,
+            inherit={},
+            # Only used when /Pages is a page itself (see below), which then keeps its reference.
+            indirect_reference=pages_reference if isinstance(pages_reference, IndirectObject) else None,
+            depth=0,
         )
         while item is not None:
             if item.depth > configuration.page_tree_maximum_depth:
