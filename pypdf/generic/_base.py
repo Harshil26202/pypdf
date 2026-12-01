@@ -773,7 +773,8 @@ class TextStringObject(str, PdfObject):  # noqa: SLOT000
 
 
 class NameObject(str, PdfObject):  # noqa: SLOT000
-    delimiter_pattern = re.compile(rb"\s+|[\(\)<>\[\]{}/%]")
+    # NUL is white-space in PDF too (ISO 32000-1, 7.2.2), but not in \s
+    delimiter_pattern = re.compile(rb"[\s\x00]+|[\(\)<>\[\]{}/%]")
     prefix = b"/"
     renumber_table: ClassVar[dict[str, bytes]] = {
         **{chr(i): f"#{i:02X}".encode() for i in b"#()<>[]{}/%"},

@@ -202,6 +202,35 @@ def test_read_string_from_stream_escape_digit2():
     assert read_string_from_stream(stream) == "hello \x01\x02\x03\x04"
 
 
+def test_name_object__nul_ends_the_name():
+    """NUL is a white-space character (ISO 32000-1, 7.2.2), so it ends a name as a space does."""
+    assert ArrayObject.read_from_stream(BytesIO(b"[/Indexed /DeviceRGB\x00255 <00ff00>]"), None) == [
+        NameObject("/Indexed"),
+        NameObject("/DeviceRGB"),
+        NumberObject(255),
+        ByteStringObject(b"\x00\xff\x00"),
+    ]
+    assert DictionaryObject.read_from_stream(BytesIO(b"<< /Type\x00/Page /Rotate\x0090 >>"), None) == {
+        NameObject("/Type"): NameObject("/Page"),
+        NameObject("/Rotate"): NumberObject(90),
+    }
+    content = ContentStream(None, None)
+    content.set_data(b"q /Im0\x00Do Q")
+    assert content.operations == [([], b"q"), ([NameObject("/Im0")], b"Do"), ([], b"Q")]
+
+
+def test_name_object__nul_ends_the_name__indexed_color_space():
+    """The image color space in AutoCad_Diagram.pdf has a NUL between /DeviceRGB and 255."""
+    reader = PdfReader(RESOURCE_ROOT / "AutoCad_Diagram.pdf")
+    color_space = reader.pages[0]["/Resources"]["/XObject"]["/Xop1"]["/ColorSpace"]
+    assert color_space[:3] == ["/Indexed", "/DeviceRGB", 255]
+
+    writer = PdfWriter(clone_from=reader)
+    output = BytesIO()
+    writer.write(output)
+    assert b"#00" not in output.getvalue()
+
+
 def test_name_object(caplog):
     stream = BytesIO(b"x")
     with pytest.raises(PdfReadError, match=r"^Name read error$"):
